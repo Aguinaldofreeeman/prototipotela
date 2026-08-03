@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Missão Espacial</title>
+    <title>Missão Espacial com Som</title>
     <style>
         /* Estilos e Interface Visual (CSS) */
         body {
@@ -13,6 +13,7 @@
             color: white;
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             text-align: center;
+            user-select: none; /* Evita selecionar texto ao clicar rápido */
         }
 
         /* Fundo estrelado simples */
@@ -23,6 +24,7 @@
             background-image: radial-gradient(white 1px, transparent 1px);
             background-size: 50px 50px;
             overflow: hidden;
+            cursor: crosshair;
         }
 
         /* Interface Superior */
@@ -39,12 +41,14 @@
             color: #66fcf1;
             text-transform: uppercase;
             letter-spacing: 2px;
+            text-shadow: 0 0 10px #66fcf1;
         }
 
         #placar {
             font-size: 24px;
             font-weight: bold;
             margin: 10px 0;
+            color: #45a29e;
         }
 
         #btn-iniciar {
@@ -57,12 +61,13 @@
             border: none;
             border-radius: 8px;
             box-shadow: 0 4px 6px rgba(0,0,0,0.3);
-            transition: transform 0.2s;
+            transition: all 0.2s;
         }
 
         #btn-iniciar:hover {
             transform: scale(1.05);
             background: #66fcf1;
+            box-shadow: 0 0 15px #66fcf1;
         }
 
         /* Elementos do Jogo */
@@ -73,13 +78,15 @@
             left: 50%;
             transform: translateX(-50%);
             pointer-events: none; /* Para não atrapalhar o mouse */
+            transition: left 0.1s ease-out; /* Suaviza o movimento */
+            z-index: 5;
         }
 
         .planeta {
             font-size: 45px;
             position: absolute;
             top: -60px;
-            user-select: none;
+            will-change: transform; /* Otimização de performance */
         }
     </style>
 </head>
@@ -98,34 +105,78 @@
 
     <!-- Lógica do Jogo (JavaScript) -->
     <script>
-        // Variáveis principais
+        // --- Configurações do Jogo ---
         let pontos = 0;
         let jogoRodando = false;
         let intervaloCriacao;
-        
+        let audioCtx; // Contexto de áudio
+
         // Elementos da tela
         const tela = document.getElementById('game-board');
         const nave = document.getElementById('nave');
         const displayPontos = document.getElementById('pontos');
         const btnIniciar = document.getElementById('btn-iniciar');
 
-        // Controles: Mover a nave com o mouse ou toque
+        // --- Função para Gerar Som (Web Audio API) ---
+        // Criamos o som via código para não precisar de arquivos externos.
+        function tocarSomColeta() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+
+            // Confere se o áudio não foi bloqueado pelo navegador
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+
+            const oscilador = audioCtx.createOscillator();
+            const ganho = audioCtx.createGain();
+
+            oscilador.type = 'sine'; // Tipo de onda (sine é suave, 'square' é mais 8-bit)
+            
+            // Frequência inicial alta e cai rapidamente (efeito de "coleta")
+            oscilador.frequency.setValueAtTime(800, audioCtx.currentTime); 
+            oscilador.frequency.exponentialRampToValueAtTime(100, audioCtx.currentTime + 0.1);
+
+            // Volume (Ganho) - começa alto e zera rápido para não ter estalo
+            ganho.gain.setValueAtTime(0.3, audioCtx.currentTime);
+            ganho.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.1);
+
+            oscilador.connect(ganho);
+            ganho.connect(audioCtx.destination);
+            
+            oscilador.start();
+            oscilador.stop(audioCtx.currentTime + 0.1); // Duração curtíssima (100ms)
+        }
+
+        // --- Controles ---
+        // Mover a nave com o mouse
         tela.addEventListener('mousemove', (evento) => {
             if (jogoRodando) {
-                nave.style.left = evento.clientX + 'px';
+                // Centraliza a nave no ponteiro
+                const novaPosicao = evento.clientX;
+                nave.style.left = novaPosicao + 'px';
             }
         });
 
+        // Mover a nave com o toque (para tablets)
         tela.addEventListener('touchmove', (evento) => {
             if (jogoRodando) {
-                nave.style.left = evento.touches[0].clientX + 'px';
+                evento.preventDefault(); // Evita rolar a página
+                const novaPosicao = evento.touches[0].clientX;
+                nave.style.left = novaPosicao + 'px';
             }
-        });
+        }, { passive: false });
 
-        // Botão para iniciar o jogo
+        // --- Botão para iniciar o jogo ---
         btnIniciar.addEventListener('click', iniciarJogo);
 
         function iniciarJogo() {
+            // Inicializa o contexto de áudio no primeiro clique (exigência dos navegadores)
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            
             jogoRodando = true;
             pontos = 0;
             displayPontos.innerText = pontos;
@@ -134,7 +185,7 @@
             // Limpa planetas antigos se houver
             document.querySelectorAll('.planeta').forEach(p => p.remove());
 
-            // Cria um novo planeta a cada 1 segundo (1000 milissegundos)
+            // Cria um novo planeta a cada 1 segundo
             intervaloCriacao = setInterval(criarPlaneta, 1000);
         }
 
@@ -150,46 +201,56 @@
             planeta.innerText = emojis[Math.floor(Math.random() * emojis.length)];
             
             // Posição inicial aleatória no topo
-            const maxLargura = window.innerWidth - 50;
-            planeta.style.left = Math.floor(Math.random() * maxLargura) + 'px';
+            const maxLargura = window.innerWidth - 60;
+            planeta.style.left = Math.floor(Math.random() * maxLargura) + 30 + 'px';
             
             tela.appendChild(planeta);
 
             // Animação de queda
             let posicaoY = -60;
+            const velocidade = 4 + Math.random() * 3; // Velocidades variadas
             
-            const intervaloQueda = setInterval(() => {
-                if (!jogoRodando) {
-                    clearInterval(intervaloQueda);
-                    return;
-                }
+            function animarQueda() {
+                if (!jogoRodando) return;
 
-                posicaoY += 5; // Velocidade da queda
+                posicaoY += velocidade; 
                 planeta.style.top = posicaoY + 'px';
 
                 // Lógica de Colisão (Nave pega o Planeta)
                 const areaNave = nave.getBoundingClientRect();
                 const areaPlaneta = planeta.getBoundingClientRect();
 
+                // Margem de tolerância para facilitar a coleta
+                const margem = 15;
+
                 if (
-                    areaPlaneta.left < areaNave.right &&
-                    areaPlaneta.right > areaNave.left &&
-                    areaPlaneta.bottom > areaNave.top &&
+                    areaPlaneta.left < areaNave.right - margem &&
+                    areaPlaneta.right > areaNave.left + margem &&
+                    areaPlaneta.bottom > areaNave.top + margem &&
                     areaPlaneta.top < areaNave.bottom
                 ) {
-                    // Ganha ponto e o planeta some
+                    // --- AÇÃO AO COLETAR ---
                     pontos += 10;
                     displayPontos.innerText = pontos;
+                    
+                    // Toca o som interessante!
+                    tocarSomColeta(); 
+                    
                     planeta.remove();
-                    clearInterval(intervaloQueda);
+                    return; // Para a animação deste planeta
                 }
 
-                // Se o planeta sair da tela por baixo, ele é removido
+                // Se o planeta sair da tela por baixo
                 if (posicaoY > window.innerHeight) {
                     planeta.remove();
-                    clearInterval(intervaloQueda);
+                    return; // Para a animação
                 }
-            }, 20); // Atualiza a posição a cada 20 milissegundos
+
+                // Continua a animação no próximo frame (mais suave que setInterval)
+                requestAnimationFrame(animarQueda);
+            }
+
+            requestAnimationFrame(animarQueda);
         }
     </script>
 </body>
